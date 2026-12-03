@@ -13,9 +13,8 @@ use gpui::{
     AppContext as _, HighlightStyle, Hitbox, HitboxBehavior, Hsla, InteractiveElement, IntoElement,
     LayoutId, LongPressEvent, MouseButton, MouseMoveEvent, MouseUpEvent, PaintQuad,
     ParentElement as _, Path, Pixels, Point, Position, ShapedLine, SharedString, Size,
-    StrikethroughStyle, Style,
-    Styled as _, TextAlign, TextRun, TextStyle, TouchDragEvent, TouchPhase, UnderlineStyle, Window,
-    fill, point, px, relative, size,
+    StrikethroughStyle, Style, Styled as _, TextAlign, TextRun, TextStyle, TouchDragEvent,
+    TouchPhase, UnderlineStyle, Window, fill, point, px, relative, size,
 };
 use ropey::Rope;
 use smallvec::SmallVec;
