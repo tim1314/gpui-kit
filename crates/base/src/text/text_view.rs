@@ -712,15 +712,6 @@ impl TextView {
     }
 }
 
-#[cfg(not(feature = "gpui-fast"))]
-impl IntoElement for TextView {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 pub struct TextViewLayoutState {
     state: Entity<TextViewState>,
     element: AnyElement,
@@ -2294,6 +2285,79 @@ mod tests {
         }
     }
 
+    /// A cell shorter than its row is drawn in the middle of the row, as
+    /// browsers draw a table cell (`vertical-align: middle`).
+    #[gpui::test]
+    fn table_cell_content_is_vertically_centered_in_a_taller_row(cx: &mut TestAppContext) {
+        struct TallRowRoot {
+            text_view: Entity<TextViewState>,
+        }
+
+        impl Render for TallRowRoot {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .w(px(260.))
+                    .underline()
+                    .child(TextView::new(&self.text_view))
+            }
+        }
+
+        cx.update(crate::init);
+        let (_root, cx) = cx.add_window_view(|_, cx| TallRowRoot {
+            text_view: cx.new(|cx| {
+                TextViewState::markdown(
+                    "| Name | Notes |\n| --- | --- |\n| x | one two three four five six seven eight nine ten eleven twelve |",
+                    cx,
+                )
+            }),
+        });
+        let cx: &mut VisualTestContext = cx;
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+
+        let underlines = cx.update(|window, _| {
+            let scale_factor = window.scale_factor();
+            window
+                .painted_underlines()
+                .into_iter()
+                .map(|underline| underline.bounds.map(|value| px(value.0 / scale_factor)))
+                .collect::<Vec<_>>()
+        });
+        let header_bottom = underlines
+            .iter()
+            .map(|underline| underline.bottom())
+            .min()
+            .expect("the header is underlined");
+        let body = underlines
+            .iter()
+            .filter(|underline| underline.top() > header_bottom + px(4.))
+            .collect::<Vec<_>>();
+        let short = body
+            .iter()
+            .min_by(|a, b| a.left().partial_cmp(&b.left()).expect("finite bounds"))
+            .expect("the short cell is underlined");
+        let notes = body
+            .iter()
+            .filter(|underline| underline.left() > short.right())
+            .collect::<Vec<_>>();
+        let first = notes
+            .iter()
+            .map(|u| u.top())
+            .min()
+            .expect("notes are drawn");
+        let last = notes
+            .iter()
+            .map(|u| u.top())
+            .max()
+            .expect("notes are drawn");
+        assert!(last > first + px(10.), "the notes must wrap: {notes:?}");
+        let middle = (first + last) / 2.;
+        assert!(
+            (short.top() - middle).abs() < px(2.),
+            "the short cell {short:?} must be in the middle of the row's lines {notes:?}"
+        );
+    }
+
     struct CellSelectionTestRoot {
         text_view: Entity<TextViewState>,
         scrollable: bool,
@@ -2441,11 +2505,10 @@ mod tests {
 
     impl InlineImageTextViewTestRoot {
         fn new(cx: &mut Context<Self>) -> Self {
+            // No alt text: the test client cannot fetch the image, and a
+            // broken image with alt text is as wide as that text.
             let text_view = cx.new(|cx| {
-                TextViewState::markdown(
-                    "Build Status ![inline image](https://example.com/image.svg) after",
-                    cx,
-                )
+                TextViewState::markdown("Build Status ![](https://example.com/image.svg) after", cx)
             });
             Self { text_view }
         }
@@ -3810,10 +3873,12 @@ mod tests {
 
             let (quad, scale) = window.update(|_, window, _| {
                 let head: gpui::Background = gpui::rgb(HEAD_BACKGROUND).into();
+                // GPUI paints a rounded quad as a square interior plus edge
+                // strips; only the strips carry the corner radii.
                 let quad = window
                     .painted_quads()
                     .into_iter()
-                    .find(|quad| quad.background == head)
+                    .find(|quad| quad.background == head && quad.corner_radii != Default::default())
                     .unwrap_or_else(|| panic!("{mode}: the header background quad is painted"));
                 (quad, window.scale_factor())
             });
