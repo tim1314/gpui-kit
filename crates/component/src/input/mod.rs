@@ -27,12 +27,12 @@ pub use gpui_base::input::CursorBlink;
 pub(crate) use gpui_base::input::InputBaseState;
 pub use gpui_base::input::{
     AddCursorAbove, AddCursorBelow, Backspace, BufferPoint, CodeActionItem, CodeActionProvider,
-    CompletionHighlighter, CompletionMenuOptions, CompletionProvider, Copy, Cut, DefinitionProvider,
-    Delete, DeleteToBeginningOfLine, DeleteToEndOfLine, DeleteToNextWordEnd, DeleteToPreviousWordStart,
-    DisplayMap, DisplayPoint, DocumentColorProvider, DocumentRangeSemanticTokensProvider,
-    EditorState, Enter, Escape, FoldRange, GoToDefinition, GutterDecoration,
-    GutterDecorationCollection, HighlightStyleResolver, HoverPopoverState, HoverProvider, Indent,
-    IndentInline, InputEdit, InputEditsEvent, InputEvent, InputHighlighter,
+    CompletionHighlighter, CompletionMenuOptions, CompletionProvider, Copy, Cut,
+    DefinitionProvider, Delete, DeleteToBeginningOfLine, DeleteToEndOfLine, DeleteToNextWordEnd,
+    DeleteToPreviousWordStart, DisplayMap, DisplayPoint, DocumentColorProvider,
+    DocumentRangeSemanticTokensProvider, EditorState, Enter, Escape, FoldRange, GoToDefinition,
+    GutterDecoration, GutterDecorationCollection, HighlightStyleResolver, HoverPopoverState,
+    HoverProvider, Indent, IndentInline, InputEdit, InputEditsEvent, InputEvent, InputHighlighter,
     InputHighlighterFactory, InputPasteEvent, InputState, Lsp, MaskPattern, MoveDown, MoveEnd,
     MoveHome, MoveLeft, MovePageDown, MovePageUp, MoveRight, MoveToEnd, MoveToEndOfLine,
     MoveToNextWord, MoveToPreviousWord, MoveToStart, MoveToStartOfLine, MoveUp, Outdent,
