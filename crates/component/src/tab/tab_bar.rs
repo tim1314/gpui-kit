@@ -15,7 +15,7 @@ use super::{
     tab::{FOLDER_TAB_GAP, FolderTabMetrics},
 };
 use crate::button::{Button, ButtonVariants as _};
-use crate::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
+use crate::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use crate::scroll::ScrollableMask;
 use crate::{
     ActiveTheme, ElementExt, Icon, InteractiveElementExt as _, Selectable, Sizable, Size,

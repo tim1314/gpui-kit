@@ -3765,6 +3765,62 @@ mod tests {
         }
     }
 
+    /// `mc<sup>2</sup>` is a plain paragraph apart from the script mark. The
+    /// digit must paint smaller and higher than `mc`; the plain `Inline` path
+    /// draws both at the body size on the same baseline.
+    #[test]
+    fn superscript_digit_paints_smaller_and_higher_than_its_body() {
+        use crate::text::inline::test_fonts::WideMonoTextSystem;
+        use gpui::TestApp;
+
+        struct ScriptRoot {
+            text_view: Entity<TextViewState>,
+        }
+
+        impl Render for ScriptRoot {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().w(px(600.)).child(TextView::new(&self.text_view))
+            }
+        }
+
+        let mut app = TestApp::with_text_system(Arc::new(WideMonoTextSystem));
+        app.update(crate::init);
+        let mut window = app.open_window(|_, cx| ScriptRoot {
+            text_view: cx.new(|cx| TextViewState::markdown("mc<sup>2</sup>", cx)),
+        });
+        window.draw();
+        app.run_until_parked();
+        window.draw();
+        let (body, digit) = window.update(|_, window, _| {
+            let painted = crate::test_support::texts(window);
+            let find = |label: &str| {
+                painted
+                    .iter()
+                    .find(|text| text.text() == label)
+                    .map(|text| text.bounds())
+                    .unwrap_or_else(|| {
+                        panic!(
+                            "no painted run {label:?}; painted {:?}",
+                            painted.iter().map(|text| text.text()).collect::<Vec<_>>()
+                        )
+                    })
+            };
+            (find("mc"), find("2"))
+        });
+        assert!(
+            digit.size.height < body.size.height,
+            "painted 2 height {:?} must be smaller than mc {:?}",
+            digit.size,
+            body.size,
+        );
+        assert!(
+            digit.origin.y < body.origin.y,
+            "painted 2 top {:?} must sit above mc {:?}",
+            digit.origin,
+            body.origin,
+        );
+    }
+
     #[test]
     fn inline_code_fragment_does_not_paint_past_its_reserved_row() {
         use crate::text::inline::test_fonts::{MONO, WideMonoTextSystem};
@@ -3825,6 +3881,74 @@ mod tests {
             "an inline-code fragment wrapped a second time after InlineFlow reserved one row; \
              text background quads={painted:?}, reserved TextView bounds={view_bounds:?}"
         );
+    }
+
+    /// A paragraph with inline code is an `InlineFlow`, which lines its rows
+    /// up with the `align` of the HTML block around it as plain text does.
+    #[test]
+    fn inline_code_paragraph_follows_the_align_of_an_open_div() {
+        use crate::text::inline::test_fonts::{MONO, WideMonoTextSystem};
+        use gpui::TestApp;
+
+        const TEXT_BACKGROUND: u32 = 0x20f0b0;
+
+        struct MarkdownRoot {
+            text_view: Entity<TextViewState>,
+        }
+
+        impl Render for MarkdownRoot {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .w(px(640.))
+                    .text_bg(gpui::rgb(TEXT_BACKGROUND))
+                    .child(TextView::new(&self.text_view))
+            }
+        }
+
+        let mut app = TestApp::with_text_system(Arc::new(WideMonoTextSystem));
+        app.update(|cx| {
+            crate::init(cx);
+            crate::Theme::global_mut(cx).tokens.typography.mono = MONO.into();
+        });
+        for align in ["center", "right"] {
+            let source = format!(
+                "<div align=\"{align}\">\n\n**Markdown** inside an open `<div>` block\n\n</div>"
+            );
+            let mut window = app.open_window(|_, cx| MarkdownRoot {
+                text_view: cx.new(|cx| TextViewState::markdown(&source, cx)),
+            });
+            window.draw();
+            app.run_until_parked();
+            window.draw();
+
+            let (view_bounds, painted) = window.update(|root, window, cx| {
+                let view_bounds = root
+                    .text_view
+                    .read(cx)
+                    .bounds()
+                    .scale(window.scale_factor());
+                let text_background: gpui::Background = gpui::rgb(TEXT_BACKGROUND).into();
+                let painted = window
+                    .painted_quads()
+                    .into_iter()
+                    .filter(|quad| quad.background == text_background)
+                    .map(|quad| quad.bounds)
+                    .collect::<Vec<_>>();
+                (view_bounds, painted)
+            });
+
+            let left = painted.iter().map(|bounds| bounds.left()).min().unwrap();
+            let right = painted.iter().map(|bounds| bounds.right()).max().unwrap();
+            let (left_gap, right_gap) = (left - view_bounds.left(), view_bounds.right() - right);
+            let misalignment = match align {
+                "center" => left_gap - right_gap,
+                _ => right_gap,
+            };
+            assert!(
+                left_gap.0 > 100. && misalignment.0.abs() <= 1.,
+                "{align}: the text paints from {left:?} to {right:?} in {view_bounds:?}"
+            );
+        }
     }
 
     #[test]
