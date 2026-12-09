@@ -14,8 +14,7 @@ use gpui::{
     Role, SharedString, StatefulInteractiveElement as _, StyleRefinement, Styled, Window, div,
     percentage, prelude::FluentBuilder,
 };
-use gpui_base::LogicalStyledExt as _;
-use gpui_base::TestSupportExt as _;
+use gpui_base::{A11yDisabledExt as _, LogicalStyledExt as _, TestSupportExt as _};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -290,6 +289,7 @@ pub struct SidebarMenuItem {
     handler: ItemClick,
     active: bool,
     default_open: bool,
+    open_request: bool,
     click_to_open: bool,
     collapsed: bool,
     click_to_toggle: bool,
@@ -313,6 +313,7 @@ impl SidebarMenuItem {
             active: false,
             collapsed: false,
             default_open: false,
+            open_request: false,
             click_to_open: false,
             click_to_toggle: false,
             children: Vec::new(),
@@ -379,6 +380,13 @@ impl SidebarMenuItem {
     /// This only used on initial render, the internal state will be used afterwards.
     pub fn default_open(mut self, open: bool) -> Self {
         self.default_open = open;
+        self
+    }
+
+    /// Open the submenu on this render, as clicking the item would. Later
+    /// renders keep whatever the user makes of it.
+    pub(crate) fn request_open(mut self, request: bool) -> Self {
+        self.open_request = request;
         self
     }
 
@@ -500,9 +508,14 @@ impl SidebarMenuItem {
         cx: &mut App,
     ) -> PreparedItem {
         let default_open = self.default_open;
-        let open_state = self
-            .is_submenu()
-            .then(|| window.use_keyed_state(id.clone(), cx, |_, _| default_open));
+        let open_state = self.is_submenu().then(|| {
+            let state = window.use_keyed_state(id.clone(), cx, |_, _| default_open);
+            if self.open_request {
+                // Read below in this same render, so nothing to notify.
+                state.update(cx, |open, _| *open = true);
+            }
+            state
+        });
         let expanded = !self.collapsed && open_state.as_ref().is_some_and(|state| *state.read(cx));
         let row = Rc::new(MenuRow {
             id,
@@ -720,7 +733,7 @@ impl PreparedItem {
                             })
                             .into_any_element()
                         } else {
-                            this.into_any_element()
+                            this.a11y_disabled(is_disabled).into_any_element()
                         }
                     }),
             )
@@ -832,6 +845,41 @@ mod tests {
         cx.update(crate::init);
         let (_, cx) = cx.add_window_view(|_, _| MenuHarness);
         cx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+
+    #[cfg(feature = "test-support")]
+    #[gpui::test]
+    fn a_disabled_item_marks_its_tree_item_node_disabled(cx: &mut gpui::TestAppContext) {
+        use gpui::{Context, Render};
+        use gpui_base::test_support::find_all;
+
+        struct MenuHarness;
+
+        impl Render for MenuHarness {
+            fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                SidebarMenu::new()
+                    .child(SidebarMenuItem::new("Inbox"))
+                    .child(SidebarMenuItem::new("Archive").disable(true))
+                    .render("menu", window, cx)
+            }
+        }
+
+        cx.update(crate::init);
+        let (_, cx) = cx.add_window_view(|_, _| MenuHarness);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+
+        cx.update(|window, _| {
+            let items = find_all(window, &[], &"sidebar-item".into());
+            let disabled = |label: &str| {
+                items
+                    .iter()
+                    .find(|item| item.label() == Some(label))
+                    .unwrap_or_else(|| panic!("missing item {label}"))
+                    .disabled()
+            };
+            assert_eq!(disabled("Inbox"), None);
+            assert_eq!(disabled("Archive"), Some(true));
+        });
     }
 
     #[cfg(feature = "test-support")]

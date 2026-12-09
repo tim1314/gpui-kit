@@ -8,7 +8,8 @@ use gpui::{
     FocusHandle, Focusable, GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId,
     InteractiveElement, IntoElement, KeyBinding, LayoutId, LongPressEvent, MouseButton,
     MouseDownEvent, ParentElement, Pixels, Point, Position, Style, StyleRefinement, Styled,
-    Subscription, TouchPhase, Window, actions, anchored, deferred, div, point, px,
+    Subscription, TouchPhase, Window, actions, anchored, deferred, div, point,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::{input::AnyInputState, menu::PopupMenu, root::WindowState};
@@ -236,30 +237,50 @@ struct DeferredMenu {
 }
 
 impl DeferredMenu {
-    fn build_menu(&self, window: &mut Window) -> AnyElement {
-        let mut backdrop = div()
+    #[cfg(not(feature = "gpui-fast"))]
+    fn build_menu(&self, window: &mut Window, _: &App) -> AnyElement {
+        deferred(anchored().child(self.scroll_blocker(window).child(self.menu())))
+            .with_priority(gpui_base::POPUP_PRIORITY)
+            .into_any()
+    }
+
+    /// The menu is shown beyond the window, in a layer of its own; the scroll
+    /// blocker stays over the window in another.
+    #[cfg(feature = "gpui-fast")]
+    fn build_menu(&self, window: &mut Window, cx: &App) -> AnyElement {
+        use crate::beyond_window::ExtendBeyondWindow as _;
+
+        div()
+            .child(
+                deferred(anchored().child(self.scroll_blocker(window)))
+                    .with_priority(gpui_base::POPUP_PRIORITY),
+            )
+            .child(
+                deferred(self.menu())
+                    .with_priority(gpui_base::POPUP_PRIORITY)
+                    .extend_beyond_window(cx),
+            )
+            .into_any_element()
+    }
+
+    fn menu(&self) -> impl IntoElement + use<> {
+        anchored()
+            .position(self.position)
+            .snap_to_window_with_margin(px(8.))
+            .anchor(self.anchor)
+            .child(self.menu_view.clone())
+    }
+
+    /// Covers the window, so that what is behind the open menu does not
+    /// scroll, nor take the closing click when `occlude` is set.
+    fn scroll_blocker(&self, window: &Window) -> gpui::Div {
+        div()
             .w(window.bounds().size.width)
-            .h(window.bounds().size.height);
-        if self.occlude {
-            backdrop = backdrop.occlude();
-        }
-        deferred(
-            anchored().child(
-                backdrop
-                    .on_scroll(|_, _, cx| {
-                        cx.stop_propagation();
-                    })
-                    .child(
-                        anchored()
-                            .position(self.position)
-                            .snap_to_window_with_margin(px(8.))
-                            .anchor(self.anchor)
-                            .child(self.menu_view.clone()),
-                    ),
-            ),
-        )
-        .with_priority(gpui_base::POPUP_PRIORITY)
-        .into_any()
+            .h(window.bounds().size.height)
+            .when(self.occlude, |this| this.occlude())
+            .on_scroll(|_, _, cx| {
+                cx.stop_propagation();
+            })
     }
 }
 
@@ -303,7 +324,7 @@ impl Element for DeferredMenu {
         if !self.draws.get() {
             return;
         }
-        let mut menu = self.build_menu(window);
+        let mut menu = self.build_menu(window, cx);
         menu.prepaint_as_root(bounds.origin, window.viewport_size().into(), window, cx);
         self.menu = Some(menu);
     }
@@ -1201,12 +1222,12 @@ mod tests {
             cx.set_reduce_motion(true);
         });
         let window = cx.update(|cx| {
-            cx.open_window(Default::default(), |window, cx| {
+            cx.open_window(Default::default(), move |window, cx| {
                 let view = cx.new(|_| ManagedTrigger);
                 cx.new(|cx| crate::Root::new(view, window, cx))
             })
-            .unwrap()
         });
+        let window = cx.foreground_executor().block_test(window).unwrap();
         let cx = &mut VisualTestContext::from_window(window.into(), cx);
         _ = tooltip_painted(cx);
 
